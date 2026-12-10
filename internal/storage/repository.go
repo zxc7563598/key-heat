@@ -22,6 +22,7 @@ type Repository interface {
 	GetStatsByDate(date string) (map[string]int, error)
 	GetStatsByDateRange(startDate, endDate string) (map[string]int, error)
 	GetKeyHistory(keyName, startDate, endDate string) (map[string]int, error)
+	GetDailyTotals(startDate, endDate string) (map[string]int, error)
 	UpsertKeyCount(date, keyName string, delta int) error
 }
 
@@ -70,6 +71,30 @@ func (r *gormRepo) GetKeyHistory(keyName, startDate, endDate string) (map[string
 	result := make(map[string]int, len(stats))
 	for _, stat := range stats {
 		result[stat.Date] = stat.Count
+	}
+	return result, nil
+}
+
+// GetDailyTotals 获取日期范围内每天所有按键的总次数
+// 返回 map[string]int，key 为日期，value 为当日总次数
+func (r *gormRepo) GetDailyTotals(startDate, endDate string) (map[string]int, error) {
+	type dailyTotalRow struct {
+		Date  string `gorm:"column:date"`
+		Total int    `gorm:"column:total"`
+	}
+	var rows []dailyTotalRow
+	err := r.db.Model(&model.KeyEvent{}).
+		Select("date, SUM(count) AS total").
+		Where("date BETWEEN ? AND ?", startDate, endDate).
+		Group("date").
+		Order("date ASC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("查询日期范围 %s ~ %s 的每日总计失败: %w", startDate, endDate, err)
+	}
+	result := make(map[string]int, len(rows))
+	for _, row := range rows {
+		result[row.Date] = row.Total
 	}
 	return result, nil
 }

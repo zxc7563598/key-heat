@@ -27,6 +27,18 @@ export function GetBootStartup() {
 }
 
 /**
+ * 获取每日按键总计
+ * @param {string} start
+ * @param {string} end
+ * @returns {$CancellablePromise<{ [_ in string]?: number }>}
+ */
+export function GetDailyTotals(start, end) {
+    return $Call.ByID(1192625678, start, end).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
+}
+
+/**
  * 根据日期查询热力数据
  * @param {string} start
  * @param {string} end

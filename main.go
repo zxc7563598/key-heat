@@ -155,13 +155,13 @@ func (t *TrayApp) openWindow() {
 	t.window = t.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "Key Heat",
 		Width:  1200,
-		Height: 600,
+		Height: 850,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
-		BackgroundColour: application.NewRGB(27, 38, 54),
+		BackgroundColour: application.NewRGB(238, 241, 244),
 		URL:              "/",
 	})
 	t.window.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {

@@ -37,6 +37,22 @@ func (g *GreetService) GetHeatmap(start, end string) map[string]int {
 	return data
 }
 
+// 获取每日按键总计
+func (g *GreetService) GetDailyTotals(start, end string) map[string]int {
+	if start == "" {
+		start = "2000-01-01"
+	}
+	if end == "" {
+		end = "2100-01-01"
+	}
+	data, err := g.repo.GetDailyTotals(start, end)
+	if err != nil {
+		log.Printf("获取每日按键统计失败: %v", err)
+		return map[string]int{}
+	}
+	return data
+}
+
 // 获取当前是否拥有监听权限
 func (g *GreetService) GetPermission() bool {
 	return permissions.HasAccessibilityPermission()

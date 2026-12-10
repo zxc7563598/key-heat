@@ -96,20 +96,21 @@ const showToast = (text) => {
 .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.4);
+    background: rgba(20, 24, 31, 0.32);
     display: flex;
     align-items: center;
     justify-content: center;
-    backdrop-filter: blur(6px);
+    backdrop-filter: blur(8px);
 }
 
 .card {
-    width: 600px;
+    width: min(600px, 90vw);
     max-height: 80vh;
-    background: #fff;
-    border-radius: 16px;
-    padding: 20px;
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+    background: var(--surface-solid);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-card);
+    padding: 22px;
+    box-shadow: var(--shadow-card);
     display: flex;
     flex-direction: column;
 }
@@ -120,37 +121,77 @@ const showToast = (text) => {
     align-items: center;
 }
 
+.header h3 {
+    margin: 0;
+    color: var(--text-1);
+    font-size: var(--fs-lg);
+    font-weight: 600;
+}
+
 .close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: var(--text-3);
     cursor: pointer;
-    font-size: 20px;
+    font-size: 18px;
+    line-height: 1;
+    transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.close:hover {
+    background: var(--surface-muted);
+    color: var(--text-1);
 }
 
 .desc {
-    margin: 10px 0;
-    color: #666;
-    font-size: 14px;
+    margin: 12px 0;
+    color: var(--text-2);
+    font-size: var(--fs-md);
+    line-height: 1.7;
 }
 
 .prompt-box {
-    background: #f6f6f6;
-    border-radius: 10px;
-    padding: 10px;
+    background: var(--surface-muted);
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px;
+    padding: 12px;
     overflow: auto;
     max-height: 300px;
-    font-size: 12px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.prompt-box pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .toggle {
-    margin-top: 6px;
-    color: #409eff;
+    margin-top: 8px;
+    color: var(--accent-strong);
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--fs-sm);
+    transition: color var(--dur-fast) ease;
+}
+
+.toggle:hover {
+    color: var(--accent);
 }
 
 .actions {
     display: flex;
     gap: 10px;
-    margin-top: 15px;
+    margin-top: 16px;
 }
 
 button {
@@ -159,21 +200,33 @@ button {
     border-radius: 10px;
     cursor: pointer;
     border: none;
+    font-family: var(--font-sans);
+    font-size: var(--fs-md);
+    transition: background var(--dur-fast) ease, transform var(--dur-fast) ease;
+}
+
+button:active {
+    transform: scale(0.98);
 }
 
 .primary {
-    background: #409eff;
-    color: white;
+    background: var(--accent);
+    color: #fff;
+}
+
+.primary:hover {
+    background: var(--accent-strong);
 }
 
 .secondary {
-    background: #eee;
+    background: var(--surface-muted);
+    color: var(--text-2);
 }
 
 .hint {
-    margin-top: 10px;
-    font-size: 12px;
-    color: #999;
+    margin-top: 12px;
+    font-size: var(--fs-sm);
+    color: var(--text-3);
     text-align: center;
 }
 
@@ -182,11 +235,12 @@ button {
     bottom: 40px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(0, 0, 0, 0.8);
+    background: rgba(24, 28, 36, 0.88);
     color: #fff;
     padding: 10px 16px;
-    border-radius: 20px;
-    font-size: 13px;
+    border-radius: var(--radius-pill);
+    font-size: var(--fs-sm);
+    backdrop-filter: blur(12px);
     z-index: 9999;
     animation: fadeInOut 2s ease;
 }

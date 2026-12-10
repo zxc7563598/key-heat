@@ -1,9 +1,12 @@
 <script setup>
 import { Events } from "@wailsio/runtime";
-import { ref, onMounted, onBeforeUnmount, nextTick, computed, watch, watchEffect } from 'vue'
-import { GetHeatmap, GetKeyLayout, GetPermission, SetMonitorClose, SetMonitorStart, GetMonitorStatus, GetBootStartup, OpenBootStartup, CloseBootStartup, GetPrompt } from "../../bindings/github.com/zxc7563598/key-heat/greetservice";
-import KeyTooltip from "./KeyTooltip.vue";
+import { ref, onMounted, onBeforeUnmount, nextTick, computed, watch } from 'vue'
+import { GetHeatmap, GetDailyTotals, GetKeyLayout, GetPermission, SetMonitorClose, SetMonitorStart, GetMonitorStatus, GetBootStartup, OpenBootStartup, CloseBootStartup, GetPrompt } from "../../bindings/github.com/zxc7563598/key-heat/greetservice";
+import HoverTooltip from "./HoverTooltip.vue";
+import ContributionHeatmap from "./ContributionHeatmap.vue";
+import DailyTrendChart from "./DailyTrendChart.vue";
 import PromptDialog from "./PromptDialog.vue"
+import { heatT, buildHeatScale, heatLevel } from "../lib/heat";
 
 // 当前监听状态
 const monitor = ref(false)
@@ -106,16 +109,19 @@ const tab = ref("base");
 const indicatorStyle = ref({});
 const setTab = async (value, event) => {
   tab.value = value;
+  hoverKey.value = null;
   await nextTick();
   updateIndicator(event.target);
   // 获取热力图数据
   if (value == "heat") {
     applyRange()
+    loadDailyTotals()
   } else {
     layout.value = layout.value.map(row =>
       row.map(key => ({
         ...key,
-        Hot: Math.pow(0 / 100, 1.4),
+        Hot: 0,
+        Level: 0,
         Count: 0
       }))
     )
@@ -141,22 +147,18 @@ const applyRange = () => {
   const start = formatDate(startDate.value) ?? "";
   const end = formatDate(endDate.value) ?? "";
   GetHeatmap(start, end).then(async (result) => {
-    // 找最大值
+    // 找最大值与四分位阈值
     const values = Object.values(result)
     const max = Math.max(...values, 0)
+    const scale = buildHeatScale(values)
     // 映射 + 写回
     layout.value = layout.value.map(row =>
       row.map(key => {
         const raw = result[key.Code] || 0
-        const t = ref(0)
-        if (raw != 0) {
-          const logVal = Math.log(raw + 1) / Math.log(max + 1) // log 压缩
-          const normalized = Math.pow(logVal, 1) // 再轻微调整分布
-          t.value = Math.pow(normalized, 1.4) // 视觉映射
-        }
         return {
           ...key,
-          Hot: t.value,
+          Hot: heatT(raw, max),
+          Level: heatLevel(raw, scale),
           Count: raw
         }
       })
@@ -181,6 +183,22 @@ const updateMouse = (e) => {
     mouseY.value = e.clientY
   })
 }
+
+const numberFormatter = new Intl.NumberFormat("zh-CN")
+const dateRangeText = computed(() => {
+  const start = startDate.value || "最初"
+  const end = endDate.value || "至今"
+  return `${start} - ${end}`
+})
+const hoverTitle = computed(() => (hoverKey.value ? `按键: ${hoverKey.value.Code}` : ""))
+const hoverLines = computed(() => {
+  if (!hoverKey.value) return []
+  return [
+    { label: "筛选日期", value: dateRangeText.value },
+    { label: "点击次数", value: numberFormatter.format(hoverKey.value.Count || 0) },
+  ]
+})
+
 const onKeyEnter = (key, e) => {
   if (tab.value == "heat") {
     hoverKey.value = key
@@ -194,6 +212,27 @@ const onKeyMove = (e) => {
 }
 const onKeyLeave = () => {
   hoverKey.value = null
+}
+
+// 历史每日总计（独立于日期筛选）
+const dailyTotals = ref({})
+const dailyTotalsLoading = ref(false)
+let dailyTotalsPending = false
+const loadDailyTotals = () => {
+  if (dailyTotalsPending) return
+  dailyTotalsPending = true
+  dailyTotalsLoading.value = true
+  GetDailyTotals("", "")
+    .then((result) => {
+      dailyTotals.value = result || {}
+    })
+    .catch((err) => {
+      console.log("历史热力图获取失败", err)
+    })
+    .finally(() => {
+      dailyTotalsLoading.value = false
+      dailyTotalsPending = false
+    })
 }
 
 // 导出数据
@@ -219,7 +258,8 @@ onMounted(async () => {
     layout.value = result.map(row =>
       row.map(key => ({
         ...key,
-        Hot: Math.pow(0 / 100, 1.4),
+        Hot: 0,
+        Level: 0,
         Count: 0
       }))
     )
@@ -332,7 +372,7 @@ const startPermissionWatch = () => {
         <div class="dot-wrapper">
           <span class="dot" :class="{ ok: bootStartup, bad: !bootStartup }"></span>
           <div class="tooltip-status">
-            {{ permission ? "已开启开机自启动" : "未开启开机自启动" }}
+            {{ bootStartup ? "已开启开机自启动" : "未开启开机自启动" }}
           </div>
         </div>
         <span class="label">自启动</span>
@@ -361,13 +401,19 @@ const startPermissionWatch = () => {
     <div v-for="(row, rowIndex) in layout" :key="rowIndex" class="row">
       <div v-for="key in row" :key="key.Code" class="key-content" :style="getKeyContentStyle(key)"
         :ref="el => setStandardKeyRef(el, key)">
-        <div class="key" :class="{ active: activeKeys.has(key.Code), hot: key.Hot > 0.6 }"
-          :style="key.Code === 'None' ? null : [keyStyleCache, { '--t': key.Hot }]"
+        <div class="key" :class="[
+          key.Code === 'None' ? 'spacer' : `heat-${key.Level || 0}`,
+          { active: activeKeys.has(key.Code) }
+        ]" :style="key.Code === 'None' ? null : [keyStyleCache, { '--t': key.Hot }]"
           @mouseenter="onKeyEnter(key, $event)" @mousemove="onKeyMove" @mouseleave="onKeyLeave">
           {{ key.Label }}
         </div>
       </div>
     </div>
+  </div>
+  <div v-if="tab === 'heat'" class="stats-row">
+    <ContributionHeatmap :data="dailyTotals" :loading="dailyTotalsLoading" />
+    <DailyTrendChart :data="dailyTotals" :loading="dailyTotalsLoading" />
   </div>
   <div class="functional">
     <div class="group">
@@ -386,23 +432,25 @@ const startPermissionWatch = () => {
       <div class="apply-btn" @click="startDate = endDate = ''">
         清空
       </div>
-      <div class="apply-btn" @click="getPrompt">
+      <div class="apply-btn primary" @click="getPrompt">
         生成报告
       </div>
     </div>
   </div>
-  <KeyTooltip :data="hoverKey" :x="mouseX" :y="mouseY" :start="formatDate(startDate)" :end="formatDate(endDate)" />
+  <HoverTooltip :x="mouseX" :y="mouseY" :title="hoverTitle" :lines="hoverLines" />
   <PromptDialog v-model="showDialog" :prompt="promptText" />
 </template>
 
 <style scoped>
 .keyboard {
+  /* 保持原有 content-box 宽度计算，避免全局 border-box 改变按键尺寸 */
+  box-sizing: content-box;
   width: 85%;
   padding: 15px;
-  border-radius: 24px;
-  background: rgba(255, 255, 255, 0.7);
+  border-radius: var(--radius-card);
+  background: var(--surface-glass);
   backdrop-filter: blur(20px);
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  box-shadow: var(--shadow-card);
   margin: 10px auto 30px auto;
 }
 
@@ -423,28 +471,47 @@ const startPermissionWatch = () => {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  cursor: pointer;
-  border-radius: 10px;
   justify-content: center;
+  cursor: pointer;
+  border-radius: var(--radius-key);
   font-weight: 500;
-  background: hsl(0, calc(8% + var(--t) * 72%), calc(97% - var(--t) * 47%));
-  color: #333;
-  box-shadow: 3px 3px 6px rgba(0, 0, 0, calc(0.08 + var(--t) * 0.12)), -3px -3px 6px rgba(255, 255, 255, calc(0.9 - var(--t) * 0.7));
-  transition: transform 0.08s ease, box-shadow 0.12s ease, background 0.2s ease, color 0.2s ease;
+  background: var(--surface-solid);
+  color: var(--text-1);
+  box-shadow: 3px 3px 6px rgba(17, 24, 39, calc(0.08 + var(--t) * 0.12)), -3px -3px 6px rgba(255, 255, 255, calc(0.9 - var(--t) * 0.7));
+  transition: transform 0.08s ease, box-shadow 0.12s ease, background var(--dur-med) var(--ease-out), color var(--dur-med) var(--ease-out);
   -webkit-user-select: none;
   -moz-user-select: none;
   -ms-user-select: none;
   user-select: none;
 }
 
+.key.heat-1,
+.key.heat-2,
+.key.heat-3 {
+  color: var(--heat-ink);
+}
+
+.key.heat-1 {
+  background: var(--heat-1);
+}
+
+.key.heat-2 {
+  background: var(--heat-2);
+}
+
+.key.heat-3 {
+  background: var(--heat-3);
+}
+
+.key.heat-4 {
+  background: var(--heat-4);
+  color: #fff;
+}
+
 .key:active,
 .key.active {
   transform: translateY(2px) scale(0.96) !important;
-  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, calc(0.15 + var(--t) * 0.2)), inset -2px -2px 5px rgba(255, 255, 255, calc(0.8 - var(--t) * 0.6)) !important;
-}
-
-.key.hot {
-  color: #fff;
+  box-shadow: inset 2px 2px 5px rgba(17, 24, 39, calc(0.15 + var(--t) * 0.2)), inset -2px -2px 5px rgba(255, 255, 255, calc(0.8 - var(--t) * 0.6)) !important;
 }
 
 .functional {
@@ -455,10 +522,10 @@ const startPermissionWatch = () => {
 .group {
   position: relative;
   display: flex;
-  background: #ffffff;
-  border-radius: 999px;
+  background: var(--surface-solid);
+  border-radius: var(--radius-pill);
   padding: 4px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: var(--shadow-pill), inset 0 0 0 1px var(--border-hairline);
   left: -15px;
 }
 
@@ -467,11 +534,11 @@ const startPermissionWatch = () => {
   top: 4px;
   left: 0px;
   height: calc(100% - 8px);
-  border-radius: 999px;
-  background: linear-gradient(to bottom, #f7f8fa, #eef0f3);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.06), inset 0 1px 2px rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(to bottom, #f8fafc, #e9edf1);
+  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.1), 0 2px 5px rgba(17, 24, 39, 0.06), inset 0 1px 2px rgba(255, 255, 255, 0.95);
   transform: translateY(-0.5px);
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.25s var(--ease-out);
   z-index: 0;
 }
 
@@ -479,9 +546,9 @@ const startPermissionWatch = () => {
   position: relative;
   z-index: 1;
   padding: 8px 20px;
-  font-size: 14px;
-  color: #666;
-  border-radius: 999px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+  border-radius: var(--radius-pill);
   cursor: pointer;
   user-select: none;
   transition: all 0.25s ease;
@@ -489,12 +556,13 @@ const startPermissionWatch = () => {
 }
 
 .button:hover {
-  color: #222;
+  color: var(--text-1);
   transform: translateY(-0.5px);
 }
 
 .button.active {
-  color: #111;
+  color: var(--text-1);
+  font-weight: 500;
 }
 
 .button:active {
@@ -514,47 +582,65 @@ const startPermissionWatch = () => {
   appearance: none;
   -webkit-appearance: none;
   padding: 6px 12px;
-  border-radius: 999px;
-  border: none;
-  background: #f7f8fa;
-  color: #333;
-  font-size: 13px;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 1px rgba(255, 255, 255, 0.8);
-  transition: all 0.2s ease;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-muted);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  box-shadow: inset 0 1px 2px rgba(17, 24, 39, 0.05);
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 
 .date-input:hover {
-  background: #f0f1f3;
+  background: #eef1f4;
 }
 
 .date-input:focus {
   outline: none;
-  background: #eef0f3;
+  background: var(--surface-solid);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .separator {
-  color: #999;
-  font-size: 12px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
 }
 
 .apply-btn {
   padding: 6px 14px;
-  border-radius: 999px;
-  background: #ffffff;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-solid);
   cursor: pointer;
-  font-size: 13px;
-  color: #444;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
   transition: all 0.2s ease;
 }
 
 .apply-btn:hover {
-  color: #111;
+  color: var(--text-1);
+  border-color: var(--border-strong);
   transform: translateY(-0.5px);
 }
 
 .apply-btn:active {
   transform: scale(0.96);
+}
+
+.apply-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(22, 163, 74, 0.24);
+}
+
+.apply-btn.primary:hover {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: #fff;
 }
 
 .status-bar {
@@ -581,8 +667,8 @@ const startPermissionWatch = () => {
 }
 
 .label {
-  font-size: 13px;
-  color: #777;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
   letter-spacing: 0.2px;
 }
 
@@ -597,18 +683,18 @@ const startPermissionWatch = () => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #c7c7cc;
+  background: #c7ccd4;
   transition: all 0.25s ease;
 }
 
 .dot.ok {
-  background: #34c759;
-  box-shadow: 0 0 6px rgba(52, 199, 89, 0.6);
+  background: var(--ok);
+  box-shadow: 0 0 6px rgba(22, 163, 74, 0.5);
 }
 
 .dot.bad {
-  background: #ff3b30;
-  box-shadow: 0 0 6px rgba(255, 59, 48, 0.5);
+  background: var(--danger);
+  box-shadow: 0 0 6px rgba(220, 38, 38, 0.42);
 }
 
 .dot.monitor.ok {
@@ -617,15 +703,15 @@ const startPermissionWatch = () => {
 
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 4px rgba(52, 199, 89, 0.5);
+    box-shadow: 0 0 4px rgba(22, 163, 74, 0.45);
   }
 
   50% {
-    box-shadow: 0 0 10px rgba(52, 199, 89, 0.9);
+    box-shadow: 0 0 10px rgba(22, 163, 74, 0.85);
   }
 
   100% {
-    box-shadow: 0 0 4px rgba(52, 199, 89, 0.5);
+    box-shadow: 0 0 4px rgba(22, 163, 74, 0.45);
   }
 }
 
@@ -637,14 +723,14 @@ const startPermissionWatch = () => {
   transform-origin: bottom center;
   padding: 6px 10px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: #fff;
   white-space: nowrap;
-  background: rgba(60, 60, 67, 0.9);
+  background: rgba(24, 28, 36, 0.9);
   backdrop-filter: blur(8px);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 0.18s ease, transform 0.18s var(--ease-out);
 }
 
 .tooltip-status::after {
@@ -654,7 +740,7 @@ const startPermissionWatch = () => {
   left: 50%;
   transform: translateX(-50%);
   border: 5px solid transparent;
-  border-top-color: rgba(60, 60, 67, 0.9);
+  border-top-color: rgba(24, 28, 36, 0.9);
 }
 
 .dot-wrapper:hover .tooltip-status {
@@ -671,18 +757,20 @@ const startPermissionWatch = () => {
 
 .action-btn {
   padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  font-size: var(--fs-sm);
   cursor: pointer;
-  background: #ffffff;
-  color: #444;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: var(--surface-solid);
+  color: var(--text-2);
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
   transition: all 0.2s ease;
 }
 
 .action-btn:hover {
   transform: translateY(-0.5px);
-  color: #111;
+  color: var(--text-1);
+  border-color: var(--border-strong);
 }
 
 .action-btn:active {
@@ -690,10 +778,24 @@ const startPermissionWatch = () => {
 }
 
 .action-btn.primary {
-  color: #1a7f37;
+  color: var(--accent-strong);
+  background: #f5fbf7;
+  border-color: rgba(22, 163, 74, 0.18);
+}
+
+.action-btn.primary:hover {
+  background: #edf8f1;
+  color: var(--accent-strong);
 }
 
 .action-btn.danger {
-  color: #c5221f;
+  color: var(--danger);
+  background: #fdf6f6;
+  border-color: rgba(220, 38, 38, 0.16);
+}
+
+.action-btn.danger:hover {
+  background: #fcf0f0;
+  color: var(--danger);
 }
 </style>
