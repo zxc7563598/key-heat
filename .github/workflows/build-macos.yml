@@ -43,10 +43,10 @@ jobs:
           npm install
           cd ..
 
-      # 构建 macOS App
+      # 构建 macOS App（arm64 + amd64 通用包）
       - name: Build macOS
         run: |
-          wails3 package
+          wails3 task darwin:package:universal
 
       # 打包 .app 为 zip
       - name: Zip app
