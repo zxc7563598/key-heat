@@ -22,7 +22,7 @@ Unicode true
 !define INFO_PROJECTNAME    "key-heat"
 !define INFO_COMPANYNAME    "hejunjie"
 !define INFO_PRODUCTNAME    "key-heat"
-!define INFO_PRODUCTVERSION "1.1.0"
+!define INFO_PRODUCTVERSION "1.2.0"
 !define INFO_COPYRIGHT      "© 2026 hejunjie"
 
 # Define executable and data directory names
